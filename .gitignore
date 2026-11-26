@@ -1,1 +1,4 @@
 vocab.db
+vocab.backup-*.db
+__pycache__/
+*.pyc

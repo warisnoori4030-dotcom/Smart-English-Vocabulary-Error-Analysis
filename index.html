@@ -1,200 +1,81 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Smart Vocabulary System</title>
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-<style>
-  body { background: #f5f7fa; }
-  .card { border: none; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
-  .word-display { font-size: 2.4rem; font-weight: 700; }
-  .definition { font-size: 1.05rem; color: #6c757d; }
-  .feedback-correct { color: #198754; font-weight: 600; }
-  .feedback-spelling { color: #fd7e14; font-weight: 600; }
-  .feedback-confusion { color: #6f42c1; font-weight: 600; }
-  .feedback-meaning { color: #dc3545; font-weight: 600; }
-  .progress-thin { height: 6px; }
-  .badge-level { font-size: .8rem; }
-</style>
+<meta name="color-scheme" content="light dark">
+<title>Lingua Pro — Smart Vocabulary</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><text x='16' y='22' font-size='16' font-family='Arial' font-weight='700' fill='white' text-anchor='middle'>L</text></svg>">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+<link rel="stylesheet" href="/static/css/app.css">
+<script>
+  // Apply the saved theme before first paint to avoid a flash.
+  (function () {
+    var t = localStorage.getItem('lingua-theme') || 'system';
+    if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
 </head>
 <body>
-<div id="app" class="container py-4">
-  <h2 class="text-center mb-1">📚 Smart English Vocabulary System</h2>
-  <p class="text-center text-muted mb-4">NLP-powered memorization with spaced repetition</p>
+<noscript><div class="noscript">Lingua Pro needs JavaScript enabled.</div></noscript>
+<div id="app" v-cloak>
+  <a class="skip-link" href="#main">Skip to content</a>
 
-  <div class="row mb-4">
-    <div class="col-md-4">
-      <div class="card p-3 text-center">
-        <small class="text-muted">Total Words</small>
-        <span class="fs-4 fw-bold">{{ stats.total }}</span>
+  <!-- Mobile top bar -->
+  <header class="topbar">
+    <button class="icon-btn" @click="navOpen = !navOpen" :aria-expanded="navOpen" aria-controls="sidebar" aria-label="Toggle navigation">
+      <i class="bi" :class="navOpen ? 'bi-x-lg' : 'bi-list'"></i>
+    </button>
+    <div class="brand"><span class="brand-mark">L</span> Lingua Pro</div>
+    <button class="icon-btn" @click="cycleTheme" :aria-label="'Theme: ' + settings.theme"><i class="bi" :class="themeIcon"></i></button>
+  </header>
+
+  <div class="layout">
+    <nav id="sidebar" class="sidebar" :class="{ open: navOpen }" aria-label="Main">
+      <div class="brand d-none d-lg-flex"><span class="brand-mark">L</span> Lingua Pro</div>
+      <ul class="nav-list">
+        <li v-for="item in nav" :key="item.id">
+          <a :href="'#/' + item.id" class="nav-link-item" :class="{ active: route.page === item.id }"
+             :aria-current="route.page === item.id ? 'page' : null" @click="navOpen = false">
+            <i class="bi" :class="item.icon" aria-hidden="true"></i>
+            <span>{{ item.label }}</span>
+            <span v-if="item.id === 'review' && badges.due" class="nav-badge" :aria-label="badges.due + ' due'">{{ badges.due }}</span>
+          </a>
+        </li>
+      </ul>
+      <div class="sidebar-foot d-none d-lg-flex">
+        <button class="btn-ghost w-100" @click="cycleTheme" :aria-label="'Theme: ' + settings.theme">
+          <i class="bi" :class="themeIcon"></i> <span class="text-capitalize">{{ settings.theme }} theme</span>
+        </button>
       </div>
-    </div>
-    <div class="col-md-4">
-      <div class="card p-3 text-center">
-        <small class="text-muted">Mastered</small>
-        <span class="fs-4 fw-bold text-success">{{ stats.mastered }}</span>
-      </div>
-    </div>
-    <div class="col-md-4">
-      <div class="card p-3 text-center">
-        <small class="text-muted">Mistakes</small>
-        <span class="fs-4 fw-bold text-danger">{{ stats.mistakes }}</span>
-      </div>
-    </div>
+    </nav>
+    <div class="nav-scrim" v-if="navOpen" @click="navOpen = false" aria-hidden="true"></div>
+
+    <main id="main" class="main" tabindex="-1">
+      <component :is="currentPage" :key="route.page + route.key" :route="route" :settings="settings"
+                 @navigate="go" @settings-changed="onSettingsChanged" @refresh-badges="loadBadges"></component>
+    </main>
   </div>
 
-  <div class="row g-4">
-    <div class="col-md-7">
-      <div class="card p-4" v-if="currentWord">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-          <h6 class="text-muted mb-0">{{ mode === 'en_to_zh' ? 'What is the Chinese meaning of this English word?' : 'What English word matches this meaning?' }}</h6>
-          <span class="badge bg-secondary badge-level">Mastery {{ currentWord.mastery_level }}</span>
-        </div>
-        <div class="text-center my-3">
-          <div class="word-display">{{ mode === 'en_to_zh' ? currentWord.english : currentWord.chinese }}</div>
-          <div class="definition mt-2 fst-italic">"{{ currentWord.definition }}"</div>
-        </div>
-        <div class="progress progress-thin mb-3">
-          <div class="progress-bar" role="progressbar"
-               :style="{ width: Math.min(currentWord.mastery_level * 14, 100) + '%' }"></div>
-        </div>
-        <div class="input-group mb-3">
-          <input v-model="userInput" @keyup.enter="submit" class="form-control form-control-lg"
-                 :placeholder="mode === 'en_to_zh' ? 'Type the Chinese meaning...' : 'Type the English word...'" :disabled="loading">
-          <button @click="submit" class="btn btn-primary btn-lg" :disabled="loading">Submit</button>
-        </div>
-        <div class="d-flex gap-2 mb-2">
-          <button @click="setMode('en_to_zh')" :class="mode === 'en_to_zh' ? 'btn btn-success btn-sm' : 'btn btn-outline-success btn-sm'">EN → 中文</button>
-          <button @click="setMode('zh_to_en')" :class="mode === 'zh_to_en' ? 'btn btn-success btn-sm' : 'btn btn-outline-success btn-sm'">中文 → EN</button>
-        </div>
-        <div v-if="feedback" :class="feedbackClass" class="mt-2">
-          {{ feedback.message }}
-          <span v-if="feedback.correct_word"><br>Correct answer: <code>{{ feedback.correct_word }}</code></span>
-          <span v-if="feedback.similarity !== null && feedback.result !== 'correct'">
-            · similarity: {{ feedback.similarity }}
-          </span>
-        </div>
-        <button @click="nextWord" class="btn btn-outline-secondary mt-2 w-100">Next Word →</button>
-      </div>
-      <div v-else class="card p-5 text-center text-muted">Loading...</div>
-    </div>
-
-    <div class="col-md-5">
-      <div class="card p-4">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-          <h5 class="mb-0">📝 Error Notebook</h5>
-          <button @click="loadMistakes" class="btn btn-sm btn-outline-primary">Refresh</button>
-        </div>
-        <div v-if="mistakes.length === 0" class="text-muted text-center py-3">No mistakes recorded yet. 🎉</div>
-        <ul class="list-group list-group-flush" style="max-height: 500px; overflow-y: auto;">
-          <li v-for="m in mistakes" :key="m.id" class="list-group-item py-2">
-            <div class="d-flex justify-content-between">
-              <span class="fw-bold">{{ m.chinese }} → <code>{{ m.english }}</code></span>
-              <small class="text-muted">{{ formatTime(m.created_at) }}</small>
-            </div>
-            <div class="small text-muted fst-italic">"{{ m.definition }}"</div>
-            <div class="small">
-              You typed: <code>{{ m.user_input }}</code>
-            </div>
-            <small :class="errorBadgeClass(m.error_type)">
-              {{ errorLabel(m.error_type) }} · sim {{ m.similarity }}
-            </small>
-          </li>
-        </ul>
-      </div>
-    </div>
-  </div>
+  <toast-stack></toast-stack>
 </div>
-<script>
-const { createApp } = Vue;
-createApp({
-  data() {
-    return {
-      currentWord: null,
-      userInput: "",
-      feedback: null,
-      mistakes: [],
-      stats: { total: 0, mastered: 0, mistakes: 0, progress: 0 },
-      loading: false,
-      mode: "en_to_zh",
-    };
-  },
-  computed: {
-    feedbackClass() {
-      if (!this.feedback) return "";
-      return {
-        correct: "feedback-correct",
-        spelling_error: "feedback-spelling",
-        similar_word_confusion: "feedback-confusion",
-        wrong_meaning: "feedback-meaning",
-      }[this.feedback.result] || "";
-    },
-  },
-  methods: {
-    async nextWord() {
-      this.loading = true;
-      this.feedback = null;
-      this.userInput = "";
-      const res = await fetch("/api/words/next");
-      this.currentWord = await res.json();
-      this.loading = false;
-    },
-    async submit() {
-      if (!this.userInput.trim() || !this.currentWord) return;
-      this.loading = true;
-      const res = await fetch("/api/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          word_id: this.currentWord.id,
-          user_input: this.userInput,
-          mode: this.mode,
-        }),
-      });
-      this.feedback = await res.json();
-      this.loading = false;
-      this.loadMistakes();
-      this.loadStats();
-    },
-    setMode(m) {
-      this.mode = m;
-      this.feedback = null;
-      this.userInput = "";
-    },
-    async loadMistakes() {
-      const res = await fetch("/api/mistakes");
-      this.mistakes = await res.json();
-    },
-    async loadStats() {
-      const res = await fetch("/api/stats");
-      this.stats = await res.json();
-    },
-    errorLabel(type) {
-      return {
-        spelling_error: "Spelling Error (拼写失误)",
-        similar_word_confusion: "Similar Word Confusion (形近词混淆)",
-        wrong_meaning: "Wrong Meaning Error (词义答错)",
-      }[type] || type;
-    },
-    errorBadgeClass(type) {
-      return {
-        spelling_error: "text-warning",
-        similar_word_confusion: "text-primary",
-        wrong_meaning: "text-danger",
-      }[type] || "text-muted";
-    },
-    formatTime(t) {
-      return t ? t.replace("T", " ").substring(0, 16) : "";
-    },
-  },
-  mounted() {
-    this.nextWord();
-    this.loadMistakes();
-    this.loadStats();
-  },
-}).mount("#app");
-</script>
+
+<script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script src="/static/js/util.js"></script>
+<script src="/static/js/api.js"></script>
+<script src="/static/js/components/ui.js"></script>
+<script src="/static/js/components/quiz.js"></script>
+<script src="/static/js/components/dashboard.js"></script>
+<script src="/static/js/components/learn.js"></script>
+<script src="/static/js/components/review.js"></script>
+<script src="/static/js/components/mistakes.js"></script>
+<script src="/static/js/components/library.js"></script>
+<script src="/static/js/components/analytics.js"></script>
+<script src="/static/js/components/achievements.js"></script>
+<script src="/static/js/components/settings.js"></script>
+<script src="/static/js/app.js"></script>
 </body>
 </html>
